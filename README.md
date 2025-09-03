@@ -15,18 +15,24 @@ This is a headless Ubuntu 22.04 VM provisioned with:
 
 1. Install dependencies on your Mac:
 
+    ```console
     brew install --cask virtualbox
     brew install vagrant
+    ```
 
 2. Clone or create this project folder and place the Vagrantfile inside:
 
+    ```console
     git clone https://github.com/cehbrecht/dev-machine.git
     cd dev-machine/
+    ```
 
 3. Bring up the VM:
 
+    ```console
     vagrant up
     vagrant ssh
+    ```
 
 - Byobu will auto-start.
 - Bash is the default shell; Fish is available (`fish`).
