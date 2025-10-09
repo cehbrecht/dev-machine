@@ -21,7 +21,7 @@ Vagrant.configure("2") do |config|
 
     # Update packages
     sudo apt-get update -y
-    sudo apt-get install -y git curl bzip2 vim byobu fish software-properties-common python3-pip
+    sudo apt-get install -y git curl bzip2 vim byobu fish software-properties-common python3-pip datalad git-annex
 
     # Install Miniforge (Conda base env)
     if [ ! -d "/opt/conda" ]; then
