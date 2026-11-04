@@ -1,69 +1,75 @@
+
 Vagrant.configure("2") do |config|
-  config.vm.box = "ubuntu/jammy64"
-  config.vm.hostname = "ubunti"
+  config.vm.box = "bento/ubuntu-24.04"
+  config.vm.box_architecture = "amd64"
+  config.vm.hostname = "ubuntu-dev"
 
-  # Forward SSH (optional, still can use vagrant ssh)
-  config.vm.network "forwarded_port", guest: 22, host: 2222, auto_correct: true
+  # Vagrant manages SSH port forwarding automatically.
+  config.vm.usable_port_range = (2200..2999)
 
-  # VM resources
+  # 100 GB maximum, dynamically allocated
+  config.vm.disk :disk, size: "100GB", primary: true
+
   config.vm.provider "virtualbox" do |vb|
-    vb.name = "ubunti"
-    vb.memory = "8192"
+    vb.name = "ubuntu-dev"
+    vb.memory = 8192
     vb.cpus = 2
-
-    # TODO: Resize disk to 100 GB (dynamic)
-    # vb.customize ["modifyhd", :id, "--resize", 100000]
+    vb.gui = false
   end
 
-  # Provisioning script
-  config.vm.provision "shell", inline: <<-SHELL
+  config.vm.provision "shell", inline: <<-'SHELL'
     set -eux
 
-    # Update packages
-    sudo apt-get update -y
-    sudo apt-get install -y git curl bzip2 vim byobu fish software-properties-common python3-pip datalad git-annex
+    export DEBIAN_FRONTEND=noninteractive
 
-    # Install Miniforge (Conda base env)
-    if [ ! -d "/opt/conda" ]; then
-      curl -L -o Miniforge3.sh \
-        https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh
-      sudo bash Miniforge3.sh -b -p /opt/conda
-      rm Miniforge3.sh
+    apt-get update
+    apt-get install -y \
+      ca-certificates curl git bzip2 vim \
+      byobu fish software-properties-common \
+      python3 python3-pip python3-venv \
+      datalad git-annex podman pipx
 
-      # Make Conda available system-wide
-      sudo ln -s /opt/conda/etc/profile.d/conda.sh /etc/profile.d/conda.sh
-      echo ". /opt/conda/etc/profile.d/conda.sh" >> /home/vagrant/.bashrc
-      echo "conda activate base" >> /home/vagrant/.bashrc
-      sudo chown -R vagrant:vagrant /opt/conda
+    # Miniforge
+    if [ ! -x /opt/conda/bin/conda ]; then
+      curl -fsSL \
+        https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh \
+        -o /tmp/miniforge.sh
+
+      bash /tmp/miniforge.sh -b -p /opt/conda
+      rm -f /tmp/miniforge.sh
     fi
 
-    # Auto-start byobu for vagrant ssh sessions
-    grep -qxF '[[ $- == *i* ]] && byobu' /home/vagrant/.bashrc || \
-      echo '[[ $- == *i* ]] && byobu' >> /home/vagrant/.bashrc
+    # Make conda available in interactive bash sessions
+    cat > /etc/profile.d/miniforge.sh <<'EOF'
+export PATH="/opt/conda/bin:$PATH"
+EOF
 
-    # Add fish to /etc/shells
-    if ! grep -qxF '/usr/bin/fish' /etc/shells; then
-      echo '/usr/bin/fish' | sudo tee -a /etc/shells
-    fi
+    # Configure conda
+    /opt/conda/bin/conda config --system \
+      --set channel_priority strict
+    /opt/conda/bin/conda config --system \
+      --set auto_activate_base false
 
-    # Configure Conda
-    /opt/conda/bin/conda config --system --add channels conda-forge
-    /opt/conda/bin/conda config --system --set channel_priority strict
-    /opt/conda/bin/conda config --system --set auto_activate_base true
-    /opt/conda/bin/conda config --system --set show_channel_urls true
-    /opt/conda/bin/conda config --system --set auto_update_conda true
+    # Allow vagrant user to manage conda environments
+    chown -R vagrant:vagrant /opt/conda
 
-    # Install Podman
-    sudo apt-get install -y podman
+    # Podman rootless socket
+    loginctl enable-linger vagrant
+    runuser -u vagrant -- \
+      env XDG_RUNTIME_DIR=/run/user/1000 \
+      systemctl --user enable --now podman.socket || true
 
-    # Enable Podman socket for rootless usage
-    systemctl --user enable podman.socket || true
+    # podman-compose without system-wide pip changes
+    runuser -u vagrant -- pipx install podman-compose || true
 
-    # Install podman-compose
-    sudo pip3 install podman-compose
+    # Ensure fish is listed as a valid shell
+    grep -qxF /usr/bin/fish /etc/shells || \
+      echo /usr/bin/fish >> /etc/shells
 
-    # Verify installations
+    # Verify
+    /opt/conda/bin/conda --version
     podman --version
-    podman-compose --version
+    git annex version
+    datalad --version
   SHELL
 end
