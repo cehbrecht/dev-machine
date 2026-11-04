@@ -1,21 +1,28 @@
 
 # Ubuntu 24.04 LTS development VM
-# Intel macOS / VirtualBox / Vagrant
+# macOS Intel + VirtualBox 7.2 + Vagrant 2.4
 
 Vagrant.configure("2") do |config|
   config.vm.box = "bento/ubuntu-24.04"
   config.vm.box_architecture = "amd64"
   config.vm.hostname = "ubuntu-dev"
 
-  # Vagrant manages SSH forwarding automatically.
+  # SSH forwarding managed automatically by Vagrant
   config.vm.usable_port_range = (2200..2999)
 
-  # Disable default shared folder to avoid Guest Additions issues.
-  config.vm.synced_folder ".", "/vagrant", disabled: true
+  # --------------------------------------------------
+  # Shared folder: macOS project directory -> Ubuntu
+  # --------------------------------------------------
+  config.vm.synced_folder ".", "/vagrant",
+    type: "virtualbox",
+    create: true
 
-  # Dynamically allocated disk, up to 100 GB.
+  # Dynamically allocated disk, maximum 100 GB
   config.vm.disk :disk, size: "100GB", primary: true
 
+  # --------------------------------------------------
+  # VirtualBox configuration
+  # --------------------------------------------------
   config.vm.provider "virtualbox" do |vb|
     vb.name = "ubuntu-dev"
     vb.memory = 8192
@@ -23,14 +30,15 @@ Vagrant.configure("2") do |config|
     vb.gui = false
   end
 
+  # --------------------------------------------------
+  # System provisioning
+  # --------------------------------------------------
   config.vm.provision "shell", inline: <<-'SHELL'
     set -eux
     export DEBIAN_FRONTEND=noninteractive
 
-    # --------------------------------------------------
-    # System packages
-    # --------------------------------------------------
     apt-get update
+
     apt-get install -y \
       ca-certificates \
       curl \
@@ -49,9 +57,19 @@ Vagrant.configure("2") do |config|
       slirp4netns \
       fuse-overlayfs
 
-    # --------------------------------------------------
-    # Miniforge (Conda)
-    # --------------------------------------------------
+    # ------------------------------------------------
+    # VirtualBox Guest Additions
+    # ------------------------------------------------
+    apt-get install -y \
+      virtualbox-guest-utils \
+      virtualbox-guest-dkms
+
+    # Allow vagrant user to access shared folders
+    usermod -aG vboxsf vagrant
+
+    # ------------------------------------------------
+    # Miniforge
+    # ------------------------------------------------
     if [ ! -x /opt/conda/bin/conda ]; then
       curl -fsSL \
         https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh \
@@ -61,12 +79,12 @@ Vagrant.configure("2") do |config|
       rm -f /tmp/miniforge.sh
     fi
 
-    # Conda available in interactive login shells
+    # Make conda available in login shells
     cat > /etc/profile.d/miniforge.sh <<'EOF'
 export PATH="/opt/conda/bin:$PATH"
 EOF
 
-    # Configure Conda
+    # Conda configuration
     /opt/conda/bin/conda config --system \
       --set channel_priority strict
 
@@ -76,48 +94,43 @@ EOF
     /opt/conda/bin/conda config --system \
       --set show_channel_urls true
 
-    # Let vagrant user manage conda environments
+    # Allow vagrant user to manage environments
     chown -R vagrant:vagrant /opt/conda
 
-    # Enable conda for normal interactive Bash shells
+    # Enable conda in interactive Bash sessions
     grep -qxF \
       'source /opt/conda/etc/profile.d/conda.sh' \
       /home/vagrant/.bashrc || \
       echo 'source /opt/conda/etc/profile.d/conda.sh' \
       >> /home/vagrant/.bashrc
 
-    # --------------------------------------------------
+    # ------------------------------------------------
     # Podman and podman-compose
-    # --------------------------------------------------
-
-    # Enable lingering for rootless Podman services
+    # ------------------------------------------------
     loginctl enable-linger vagrant
 
-    # Install podman-compose with pipx as vagrant user
     runuser -u vagrant -- \
       env HOME=/home/vagrant \
       pipx install podman-compose || true
 
-    # Ensure pipx applications are on PATH
+    # Add pipx applications to PATH
     grep -qxF \
       'export PATH="$HOME/.local/bin:$PATH"' \
       /home/vagrant/.bashrc || \
       echo 'export PATH="$HOME/.local/bin:$PATH"' \
       >> /home/vagrant/.bashrc
 
-    # --------------------------------------------------
-    # Shell utilities
-    # --------------------------------------------------
-
-    # Ensure fish is registered as a login shell
+    # ------------------------------------------------
+    # Fish shell
+    # ------------------------------------------------
     grep -qxF /usr/bin/fish /etc/shells || \
       echo /usr/bin/fish >> /etc/shells
 
-    # Byobu is installed but not auto-started.
+    # Byobu installed, but not started automatically
 
-    # --------------------------------------------------
+    # ------------------------------------------------
     # Verification
-    # --------------------------------------------------
+    # ------------------------------------------------
     /opt/conda/bin/conda --version
     podman --version
     git --version
